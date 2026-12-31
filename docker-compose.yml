@@ -1,0 +1,43 @@
+services:
+  pgvector_db:
+    image: pgvector/pgvector:pg16
+    container_name: company_docs_pgvector
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rag_user
+      POSTGRES_PASSWORD: rag_pass
+      POSTGRES_DB: company_docs
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgvector_data:/var/lib/postgresql/data
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag_user -d company_docs"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  assistant_api:
+    build: .
+    container_name: company_docs_assistant_api
+    restart: unless-stopped
+    depends_on:
+      pgvector_db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # Inside Docker network, Postgres is reachable at service hostname pgvector_db:5432
+      DATABASE_URL: postgresql://rag_user:rag_pass@pgvector_db:5432/company_docs
+    ports:
+      # Port 8001 avoids colliding with Proj-02 FastAPI on 8000
+      - "8001:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgvector_data:
